@@ -1,4 +1,4 @@
-idlewarterrasdevaldora.tech {
+idlewarterrasdevaldora.tech, www.idlewarterrasdevaldora.tech {
     root * /srv
     encode zstd gzip
     file_server
