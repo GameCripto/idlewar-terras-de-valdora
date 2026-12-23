@@ -68,6 +68,19 @@ Este documento é deste repositório (`GameCripto/idlewar-terras-de-valdora`) e 
     trabalho com sucesso e com autorização do dono — nunca misturar com os documentos do Render.
 15. Regras de jogo, economia e design vêm do dono. Não decidir sozinho para que serve uma mecânica,
     moeda ou recurso.
+16. **Painel ADM:** `https://idlewarterrasdevaldora.tech/admin.html` (`admin.html` na raiz do
+    repositório, copiado pro `dist/` no build, mas fora do versionamento do jogo em
+    `monstrinhos/versao.json`). Entra só com a conta Google de `ADMIN_EMAIL`
+    (hoje `gamecriptonfts@gmail.com`); sessão própria (`idlewar_admin_session`, path `/api/admin`),
+    separada da sessão de jogador. Hoje faz: listar jogadores com status em destaque, ver estado do
+    jogo salvo e atividade de cada um, aviso de possível multiconta (IP/navegador compartilhado nas
+    últimas 24h), aprovar/recusar/suspender/arquivar/restaurar/revogar sessões/excluir conta, e ver o
+    log de auditoria de toda ação do ADM. **Pedido do dono, 23/12/2026, ainda não implementado:** o
+    ADM também deve conseguir "criar moeda, criar token, colocar token dentro de conta, criar
+    torneio, fazer tudo" — mecânica de economia nova e de alto risco (mexe direto em saldo e
+    dinheiro real), que a regra 15 (e a Bíblia do Render, item 12) manda desenhar com o dono antes —
+    quanto de ANT/Ouro, limite, formato do torneio — e não inventar sozinho. Fica registrado aqui
+    como pendência conhecida, não como decisão já tomada.
 
 ## Checklist de publicação (copiável)
 

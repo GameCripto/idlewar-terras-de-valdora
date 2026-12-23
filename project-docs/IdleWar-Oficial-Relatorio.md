@@ -91,6 +91,10 @@ reconhecido, jogador pendente destacado, abrir detalhe, aprovar, e a auditoria r
 tudo com a API e o Postgres reais, não simulado. Suíte completa (138 casos) e `check:publicacao`
 também passam.
 
+**Publicado em produção:** testado isolado no próprio VPS (ao lado do que já estava no ar), depois
+trocado de verdade — `idlewar-db` não foi recriado, dados preservados. No ar:
+`https://idlewarterrasdevaldora.tech/admin.html` responde 200, `versao.json` → `0.01.2`.
+
 ### Pendente — pedido maior do dono (ainda não iniciado)
 
 O dono pediu que o ADM também consiga "criar moeda, criar token, colocar token dentro de conta,
