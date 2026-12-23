@@ -7,7 +7,8 @@ services:
     container_name: idlewar-web
     restart: unless-stopped
     depends_on:
-      - idlewar-api
+      idlewar-api:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
@@ -23,7 +24,8 @@ services:
     container_name: idlewar-api
     restart: unless-stopped
     depends_on:
-      - idlewar-db
+      idlewar-db:
+        condition: service_healthy
     environment:
       NODE_ENV: production
       PORT: "4174"
