@@ -54,6 +54,18 @@ tinha uma diferença de uma linha (migração para apagar conta preservando hist
 - **Documentação:** esta Bíblia e este Relatório criados agora — antes deste dia, nada sobre o
   servidor oficial estava registrado em repositório nenhum.
 
+## 23/12/2026 — "Fazer inscrição" e "Já tenho conta" já na página inicial — versão 0.01.1
+
+A tela de entrada real só aparecia depois do portão "em breve" (`?acesso=alfa`), que o público nunca
+vê. Pedido do dono: dois botões reais na própria página inicial — **"Fazer inscrição"** (Google ou
+e-mail, cai pendente de aprovação do ADM) e **"Já tenho conta"** (login direto, Google ou e-mail) —
+sem mexer no restante da página de apresentação nem no portão em si (ele continua existindo pra quem
+chega sem clicar em nenhum dos dois). Testado rodando de verdade no navegador, duas vezes, banco
+limpo em cada rodada: landing carrega com os dois botões, cada um leva à tela certa, inscrição e
+login por e-mail funcionam ponta a ponta, sair volta pra landing sem travar. Publicado em produção;
+só `idlewar-web` precisou ser recriado (a mudança foi só no front-end), `idlewar-api`/`idlewar-db`
+seguiram rodando sem interrupção.
+
 ### Pendências conhecidas
 
 - MetaMask/SIWE: mecanismo pronto no backend, sem tela ainda — entra "de dentro do jogo" numa sessão
