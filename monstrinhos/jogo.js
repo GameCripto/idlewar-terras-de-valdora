@@ -1,4 +1,5 @@
-// Idle War — telas do jogo. Regras em regras.js; fonte das decisões: project-docs/IdleWar-Biblia.md.
+// Idle War — telas do jogo (servidor oficial). Regras em regras.js; fonte das decisões:
+// project-docs/IdleWar-Oficial-Biblia.md (deste servidor, não o do Render).
 // O navegador apresenta a partida; conta, progresso, relógio e resultados vêm da API do servidor.
 import * as R from './regras.js';
 const P = R.PROVISORIO;
@@ -306,32 +307,94 @@ async function executarAcao(action, payload = {}) {
     return false;
   } finally { actionPending = false; }
 }
-function telaAcesso(mode = 'entrar', message = '') {
+// Acesso real do Idle War: Google ou e-mail/senha (pedido do dono, 23/12/2026 — "Google, ou mesmo
+// do e-mail com senha... deixa essas duas opções por enquanto"). A carteira MetaMask fica para
+// depois, de dentro do jogo. As duas CTAs de entrada ("Fazer inscrição" / "Já tenho conta") levam
+// às mesmas opções; o backend já decide sozinho se é cadastro novo ou login (pelo Google) e usa
+// e-mail/senha dedicado para a outra opção.
+let configIdleWar = null;
+async function carregarConfigIdleWar() {
+  if (configIdleWar) return configIdleWar;
+  try { configIdleWar = await apiRequest('/api/config'); } catch { configIdleWar = { googleClientId: '', publicOrigin: location.origin, walletChainId: 137 }; }
+  return configIdleWar;
+}
+function esperarGoogleIdentity(prazoMs = 4000) {
+  return new Promise(resolve => {
+    const pronto = () => window.google?.accounts?.id;
+    if (pronto()) { resolve(true); return; }
+    const inicio = Date.now();
+    const intervalo = setInterval(() => {
+      if (pronto()) { clearInterval(intervalo); resolve(true); }
+      else if (Date.now() - inicio > prazoMs) { clearInterval(intervalo); resolve(false); }
+    }, 100);
+  });
+}
+async function entrarAposLogin() {
+  try {
+    stateRevision = '0';
+    const me = await apiRequest('/api/me'); currentUser = me.user; testMode = !!me.testMode;
+    applyServerState(await apiRequest('/api/idlewar/state')); rotear();
+  } catch (error) {
+    if (error.status === 403) telaAguardandoAprovacao(error.message);
+    else throw error;
+  }
+}
+function telaAguardandoAprovacao(message) {
   app.innerHTML = `<section class="tela material" style="align-items:center;justify-content:center;padding:18px">
+    <div class="pn" style="width:min(440px,100%);padding:24px;background:var(--pap);color:var(--tin);text-align:center">
+      <h1 class="tt" style="font-size:26px">Quase lá!</h1>
+      <p style="margin:10px 0 18px">${esc(message || 'Sua conta aguarda liberação do ADM.')}</p>
+      <button class="bt sec" id="auth-sair" type="button">Sair</button>
+    </div></section>`;
+  $('#auth-sair').onclick = sairDaConta;
+}
+function telaAcesso(mode = 'entrar', message = '') {
+  app.innerHTML = `<section class="tela material" style="align-items:center;justify-content:center;padding:18px;overflow:auto">
     <div class="pn" style="width:min(440px,100%);padding:24px;background:var(--pap);color:var(--tin)">
-      <h1 class="tt" style="font-size:30px;text-align:center">${mode === 'entrar' ? 'Entrar em Valdora' : 'Criar conta de jogo'}</h1>
-      <p style="text-align:center;margin:8px 0 18px">Seu progresso fica salvo na conta do servidor.</p>
+      <h1 class="tt" style="font-size:28px;text-align:center">${mode === 'entrar' ? 'Entrar em Valdora' : 'Criar conta de jogo'}</h1>
+      <p style="text-align:center;margin:8px 0 16px">Seu progresso fica salvo na conta do servidor.</p>
+      <div id="auth-error" role="alert" class="info alerta" ${message ? '' : 'hidden'}>${esc(message)}</div>
+      <div id="g-id-area" style="display:flex;justify-content:center;min-height:44px;align-items:center"><span class="ajuda">Carregando o login do Google…</span></div>
+      <div style="display:flex;align-items:center;gap:10px;margin:16px 0;color:#8a7a63">
+        <span style="flex:1;height:1px;background:#d8c9a6"></span><span style="font-size:12px">ou com e-mail</span><span style="flex:1;height:1px;background:#d8c9a6"></span>
+      </div>
       <form id="auth-form" style="display:grid;gap:10px">
-        <label>Nick <input name="nickname" required minlength="3" maxlength="24" autocomplete="username" pattern="[A-Za-z0-9_]+" style="display:block;width:100%;padding:12px;border:2px solid var(--tin);border-radius:10px;font:700 16px Nunito,system-ui"></label>
+        <label>E-mail <input name="email" type="email" required maxlength="254" autocomplete="email" style="display:block;width:100%;padding:12px;border:2px solid var(--tin);border-radius:10px;font:700 16px Nunito,system-ui"></label>
         <label>Senha <input name="password" required minlength="10" maxlength="256" type="password" autocomplete="${mode === 'entrar' ? 'current-password' : 'new-password'}" style="display:block;width:100%;padding:12px;border:2px solid var(--tin);border-radius:10px;font:700 16px Nunito,system-ui"></label>
-        <div id="auth-error" role="alert" class="info alerta" ${message ? '' : 'hidden'}>${esc(message)}</div>
         <button class="bt" id="auth-submit" type="submit">${mode === 'entrar' ? 'Entrar' : 'Criar conta e jogar'}</button>
       </form>
       <button class="bt sec" id="auth-toggle" type="button" style="width:100%;margin-top:12px">${mode === 'entrar' ? 'Ainda não tenho conta' : 'Já tenho conta'}</button>
-      <p class="ajuda" style="text-align:center;margin-top:14px">Use um nick de 3–24 letras, números ou _. A senha precisa ter ao menos 10 caracteres.</p>
+      <p class="ajuda" style="text-align:center;margin-top:14px">A senha precisa ter ao menos 10 caracteres.</p>
     </div></section>`;
+  const errorBox = $('#auth-error');
+  const mostrarErro = msg => { errorBox.textContent = msg; errorBox.hidden = false; };
+
   $('#auth-toggle').onclick = () => telaAcesso(mode === 'entrar' ? 'criar' : 'entrar');
   $('#auth-form').onsubmit = async event => {
-    event.preventDefault(); const button = $('#auth-submit'), errorBox = $('#auth-error'); button.disabled = true; errorBox.hidden = true;
-    const form = new FormData(event.currentTarget); const endpoint = mode === 'entrar' ? '/api/login' : '/api/register';
+    event.preventDefault(); const button = $('#auth-submit'); button.disabled = true; errorBox.hidden = true;
+    const form = new FormData(event.currentTarget);
+    const endpoint = mode === 'entrar' ? '/api/auth/password/login' : '/api/auth/password/register';
     try {
-      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ nickname: form.get('nickname'), password: form.get('password') }) });
-      stateRevision = '0';
-      const me = await apiRequest('/api/me'); currentUser = me.user; testMode = !!me.testMode;
-      applyServerState(await apiRequest('/api/idlewar/state')); rotear();
-    } catch (error) { errorBox.textContent = error.message; errorBox.hidden = false; }
+      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
+      await entrarAposLogin();
+    } catch (error) { mostrarErro(error.message); }
     finally { button.disabled = false; }
   };
+
+  void (async () => {
+    const [config, pronto] = await Promise.all([carregarConfigIdleWar(), esperarGoogleIdentity()]);
+    const area = $('#g-id-area'); if (!area) return;
+    if (!config.googleClientId || !pronto) { area.innerHTML = '<span class="ajuda">Login com Google indisponível no momento.</span>'; return; }
+    area.innerHTML = '';
+    try {
+      window.google.accounts.id.initialize({ client_id: config.googleClientId, callback: async resposta => {
+        errorBox.hidden = true;
+        try { await apiRequest('/api/auth/google', { method: 'POST', body: JSON.stringify({ credential: resposta.credential }) }); await entrarAposLogin(); }
+        catch (error) { mostrarErro(error.message); }
+      } });
+      window.google.accounts.id.renderButton(area, { theme: 'outline', size: 'large', text: mode === 'entrar' ? 'signin_with' : 'signup_with', width: 300 });
+    } catch { area.innerHTML = '<span class="ajuda">Login com Google indisponível no momento.</span>'; }
+  })();
 }
 async function sairDaConta() {
   try { await apiRequest('/api/logout', { method: 'POST', body: '{}' }); } catch { }
@@ -3236,6 +3299,7 @@ async function iniciarJogoServidor() {
     stateRevision = '0'; applyServerState(await apiRequest('/api/idlewar/state')); rotear();
   } catch (error) {
     if (error.status === 401) telaEntrada('entrar');
+    else if (error.status === 403) telaAguardandoAprovacao(error.message);
     else app.innerHTML = `<section class="tela material"><div class="topo"><h1>O servidor do jogo não respondeu</h1><p>${esc(error.message)}</p><button class="bt" onclick="location.reload()">Tentar novamente</button></div></section>`;
   }
 }

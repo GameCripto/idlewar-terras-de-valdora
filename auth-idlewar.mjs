@@ -1,11 +1,31 @@
 // Autenticação, aprovação e auditoria do Idle War. A sessão sempre aponta para um jogador;
 // o servidor deriva papel e permissões do banco, nunca dos dados enviados pelo navegador.
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 import { OAuth2Client } from 'google-auth-library';
 import { SiweMessage } from 'siwe';
 
+const scrypt = promisify(scryptCallback);
 const hash = value => createHash('sha256').update(String(value)).digest('hex');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+// E-mail e senha ficam como segunda opção de entrada, além do Google (pedido do dono, 23/12/2026:
+// "Google, ou mesmo do e-mail com senha... deixa essas duas opções por enquanto"). A carteira
+// MetaMask (SIWE) fica guardada para depois, de dentro do jogo — as rotas continuam prontas abaixo.
+async function hashPassword(password) {
+  const salt = randomBytes(16).toString('hex');
+  const derived = await scrypt(password, salt, 64);
+  return { salt, hash: derived.toString('hex') };
+}
+async function verifyPassword(password, salt, expectedHex) {
+  if (!salt || !expectedHex) return false;
+  const expected = Buffer.from(expectedHex, 'hex');
+  const derived = await scrypt(password, salt, expected.length);
+  return expected.length === derived.length && timingSafeEqual(expected, derived);
+}
+function normalizeEmail(value) {
+  const email = String(value || '').trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254 ? email : null;
+}
 const publicOrigin = String(process.env.PUBLIC_ORIGIN || 'https://idlewarterrasdevaldora.tech').replace(/\/$/, '');
 const allowedOrigins = new Set([publicOrigin, ...(process.env.WEB_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean), 'http://localhost:4173']);
 const googleClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
@@ -81,7 +101,9 @@ function displayName(input, fallback) {
 function playerUser(row) {
   return { id: row.id, nickname: row.nickname, role: row.role, status: row.status,
     googleLinked: Boolean(row.google_sub), walletLinked: Boolean(row.wallet_address),
-    profileComplete: row.role === 'admin' || (Boolean(row.google_sub) && Boolean(row.wallet_address)),
+    passwordLinked: Boolean(row.password_hash), email: row.email || row.google_email || null,
+    // A carteira MetaMask fica para depois (pedido do dono, 23/12/2026): por ora Google ou e-mail/senha bastam.
+    profileComplete: row.role === 'admin' || Boolean(row.google_sub) || Boolean(row.password_hash),
     approved: row.role === 'admin' || row.status === 'active', googleEmail: row.google_email || null };
 }
 
@@ -92,6 +114,8 @@ export async function migrateIdleWarAuth(pool) {
   )`);
   await pool.query('ALTER TABLE idlewar_players ALTER COLUMN password_salt DROP NOT NULL');
   await pool.query('ALTER TABLE idlewar_players ALTER COLUMN password_hash DROP NOT NULL');
+  await pool.query('ALTER TABLE idlewar_players ADD COLUMN IF NOT EXISTS email text');
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS idlewar_players_email_idx ON idlewar_players(lower(email)) WHERE email IS NOT NULL');
   await pool.query('ALTER TABLE idlewar_players ADD COLUMN IF NOT EXISTS google_sub text');
   await pool.query('ALTER TABLE idlewar_players ADD COLUMN IF NOT EXISTS google_email text');
   await pool.query('ALTER TABLE idlewar_players ADD COLUMN IF NOT EXISTS wallet_address text');
@@ -136,7 +160,7 @@ async function getSession(pool, req, admin = false) {
   if (!token) throw fail(admin ? 'Entre com a conta ADM para continuar.' : 'Entre na sua conta para continuar.', 401);
   const kind = admin ? 'admin' : 'player';
   const role = admin ? 'admin' : 'player';
-  const { rows } = await pool.query("SELECT p.id,p.nickname,p.role,p.status,p.google_sub,p.google_email,p.wallet_address,p.approved_at,p.deleted_at " +
+  const { rows } = await pool.query("SELECT p.id,p.nickname,p.role,p.status,p.email,p.google_sub,p.google_email,p.wallet_address,p.password_hash,p.approved_at,p.deleted_at " +
     "FROM idlewar_sessions s JOIN idlewar_players p ON p.id=s.player_id " +
     "WHERE s.token_hash=$1 AND s.session_kind=$2 AND s.expires_at>now() AND p.deleted_at IS NULL AND p.role=$3", [hash(token), kind, role]);
   if (!rows[0]) throw fail('Sua sessão expirou. Entre novamente.', 401);
@@ -147,7 +171,8 @@ export async function getIdleWarAdminSession(pool, req) { return getSession(pool
 export function requireGameAccess(player) {
   if (player.role !== 'player') throw fail('A conta ADM usa o painel administrativo.', 403);
   if (player.deleted_at) throw fail('Esta conta está arquivada. Fale com o ADM.', 403);
-  if (!player.google_sub || !player.wallet_address) throw fail('Vincule sua conta Google e a carteira MetaMask na rede Polygon para continuar.', 403);
+  // A carteira MetaMask fica para depois (pedido do dono, 23/12/2026): por ora Google ou e-mail/senha bastam.
+  if (!player.google_sub && !player.password_hash) throw fail('Entre com Google ou e-mail/senha para continuar.', 403);
   if (player.status !== 'active') throw fail(player.status === 'suspended' ? 'Sua conta está suspensa. Fale com o suporte.' : 'Sua conta aguarda liberação do ADM.', 403);
 }
 async function optionalSession(pool, req) {
@@ -163,15 +188,44 @@ async function createSession(pool, playerId, req, res, headers, admin = false) {
   if (!admin && logged?.role === 'player') await recordIdleWarPlayerActivity(pool, logged, req, 'player.login', {});
   send(res, 200, { ok: true }, { ...headers, 'set-cookie': cookie(token, req, admin) });
 }
-async function createPlayer(pool, { nickname, googleSub = null, googleEmail = null, walletAddress = null, role = 'player' }) {
+async function createPlayer(pool, { nickname, googleSub = null, googleEmail = null, walletAddress = null, role = 'player', email = null, passwordSalt = null, passwordHash = null }) {
   const name = await uniqueNickname(pool, nickname);
   const id = randomUUID();
   const status = role === 'admin' ? 'active' : 'pending';
   const approved = role === 'admin' ? new Date() : null;
-  const { rows } = await pool.query(`INSERT INTO idlewar_players(id,nickname,nickname_key,google_sub,google_email,wallet_address,role,status,approved_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,nickname,google_sub,google_email,wallet_address,role,status,approved_at`,
-  [id, name.nickname, name.key, googleSub, googleEmail, walletAddress, role, status, approved]);
+  const { rows } = await pool.query(`INSERT INTO idlewar_players(id,nickname,nickname_key,google_sub,google_email,wallet_address,role,status,approved_at,email,password_salt,password_hash)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id,nickname,google_sub,google_email,wallet_address,role,status,approved_at,email,password_hash`,
+  [id, name.nickname, name.key, googleSub, googleEmail, walletAddress, role, status, approved, email, passwordSalt, passwordHash]);
   return rows[0];
+}
+async function registerWithPassword(pool, req, res, headers) {
+  const data = await readBody(req);
+  if (Object.keys(data).some(k => !['email', 'password', 'nickname'].includes(k))) throw fail('Dados inválidos.', 400);
+  const email = normalizeEmail(data.email);
+  if (!email) throw fail('Informe um e-mail válido.', 400);
+  const password = String(data.password || '');
+  if (password.length < 10 || password.length > 256) throw fail('A senha precisa ter entre 10 e 256 caracteres.', 400);
+  if (email === adminEmail) throw fail('Esta é a conta ADM. Entre pela página /admin.html.', 403);
+  await rateLimit(pool, 'password-register:' + ipKey(req), 10);
+  const { rows: existing } = await pool.query('SELECT id FROM idlewar_players WHERE lower(email)=$1', [email]);
+  if (existing.length) throw fail('Já existe uma conta com este e-mail. Use "Já tenho conta".', 409);
+  const { salt, hash: passwordHash } = await hashPassword(password);
+  const player = await createPlayer(pool, { nickname: data.nickname || email.split('@')[0], email, passwordSalt: salt, passwordHash });
+  await createSession(pool, player.id, req, res, headers, false);
+}
+async function loginWithPassword(pool, req, res, headers) {
+  const data = await readBody(req);
+  if (Object.keys(data).some(k => !['email', 'password'].includes(k))) throw fail('Dados inválidos.', 400);
+  const email = normalizeEmail(data.email);
+  const password = String(data.password || '');
+  await rateLimit(pool, 'password-login:' + ipKey(req), 15);
+  const generic = () => fail('E-mail ou senha incorretos.', 401);
+  if (!email || !password) throw generic();
+  const { rows } = await pool.query("SELECT id,role,password_salt,password_hash,deleted_at FROM idlewar_players WHERE lower(email)=$1", [email]);
+  const player = rows[0];
+  if (!player || player.role !== 'player' || player.deleted_at || !player.password_hash) throw generic();
+  if (!(await verifyPassword(password, player.password_salt, player.password_hash))) throw generic();
+  await createSession(pool, player.id, req, res, headers, false);
 }
 async function verifyGoogleCredential(pool, req, data) {
   if (!googleClientId || !googleClient) throw fail('O login Google ainda não foi configurado no servidor.', 503);
@@ -334,11 +388,11 @@ async function handleAdmin(pool, req, res, headers, url) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const { rows } = await client.query('SELECT id,nickname,role,google_sub,wallet_address,deleted_at FROM idlewar_players WHERE id=$1 FOR UPDATE', [id]);
+      const { rows } = await client.query('SELECT id,nickname,role,google_sub,wallet_address,password_hash,deleted_at FROM idlewar_players WHERE id=$1 FOR UPDATE', [id]);
       const target = rows[0];
       if (!target || target.role !== 'player') throw fail('Jogador não encontrado.', 404);
       if (target.deleted_at) throw fail('Restaure a conta antes de alterar o estado.', 409);
-      if (data.status === 'active' && (!target.google_sub || !target.wallet_address)) throw fail('O jogador precisa vincular Google e MetaMask antes da aprovação.', 409);
+      if (data.status === 'active' && !target.google_sub && !target.password_hash) throw fail('O jogador precisa entrar com Google ou e-mail/senha antes da aprovação.', 409);
       await client.query("UPDATE idlewar_players SET status=$2,approved_at=CASE WHEN $2='active' THEN COALESCE(approved_at,now()) ELSE approved_at END WHERE id=$1", [id, data.status]);
       if (data.status !== 'active') await client.query("DELETE FROM idlewar_sessions WHERE player_id=$1 AND session_kind='player'", [id]);
       await client.query('INSERT INTO idlewar_admin_audit(admin_id,target_player_id,event,details,ip_hash) VALUES($1,$2,$3,$4::jsonb,$5)', [admin.id, id, 'player.status', JSON.stringify({ status: data.status }), ipKey(req)]);
@@ -418,6 +472,8 @@ export async function handleIdleWarAuthRoute(pool, req, res, headers, url) {
   if (url.pathname.startsWith('/api/admin/')) return handleAdmin(pool, req, res, headers, url);
   if (url.pathname === '/api/config' && req.method === 'GET') { send(res, 200, { googleClientId, publicOrigin, walletChainId: 137 }, headers); return true; }
   if (url.pathname === '/api/auth/google' && req.method === 'POST') { assertOrigin(req); await googleLogin(pool, req, res, headers); return true; }
+  if (url.pathname === '/api/auth/password/register' && req.method === 'POST') { assertOrigin(req); await registerWithPassword(pool, req, res, headers); return true; }
+  if (url.pathname === '/api/auth/password/login' && req.method === 'POST') { assertOrigin(req); await loginWithPassword(pool, req, res, headers); return true; }
   if (url.pathname === '/api/auth/siwe/nonce' && req.method === 'POST') { assertOrigin(req); await siweNonce(pool, req, res, headers); return true; }
   if (url.pathname === '/api/auth/siwe/verify' && req.method === 'POST') { assertOrigin(req); await siweVerify(pool, req, res, headers); return true; }
   if (url.pathname === '/api/me' && req.method === 'GET') {

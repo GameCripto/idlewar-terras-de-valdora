@@ -65,6 +65,53 @@ test('api-server.mjs sobe, cria o esquema de autenticação/depósito e responde
     // Painel admin sem sessão: 401, nunca lista jogador nenhum.
     const adminResp = await fetch(`http://127.0.0.1:${PORT}/api/admin/players`);
     assert.equal(adminResp.status, 401);
+
+    // E-mail/senha é a segunda opção de entrada (pedido do dono, 23/12/2026), sem precisar de Google nem MetaMask.
+    const jar = {};
+    const guardarCookie = resp => { const c = resp.headers.get('set-cookie'); if (c) jar.cookie = c.split(';')[0]; };
+    const email = 'jogador.teste@example.com';
+    const registro = await fetch(`http://127.0.0.1:${PORT}/api/auth/password/register`, {
+      method: 'POST', headers: { origin: 'http://localhost:4299', 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'senha-bem-forte-123' }),
+    });
+    assert.equal(registro.status, 200);
+    guardarCookie(registro);
+
+    // Conta recém-criada ainda não foi aprovada pelo ADM: /api/me funciona, mas o jogo (403) não.
+    const meRecemCriado = await fetch(`http://127.0.0.1:${PORT}/api/me`, { headers: { cookie: jar.cookie } });
+    assert.equal(meRecemCriado.status, 200);
+    const corpoMe = await meRecemCriado.json();
+    assert.equal(corpoMe.user.passwordLinked, true);
+    assert.equal(corpoMe.user.approved, false);
+    const estadoAntesAprovar = await fetch(`http://127.0.0.1:${PORT}/api/idlewar/state`, { headers: { cookie: jar.cookie } });
+    assert.equal(estadoAntesAprovar.status, 403);
+
+    // E-mail repetido não cadastra de novo.
+    const registroDuplicado = await fetch(`http://127.0.0.1:${PORT}/api/auth/password/register`, {
+      method: 'POST', headers: { origin: 'http://localhost:4299', 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'outra-senha-123456' }),
+    });
+    assert.equal(registroDuplicado.status, 409);
+
+    // Senha errada não entra, e nunca revela se o e-mail existe ou não.
+    const senhaErrada = await fetch(`http://127.0.0.1:${PORT}/api/auth/password/login`, {
+      method: 'POST', headers: { origin: 'http://localhost:4299', 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'senha-totalmente-errada' }),
+    });
+    assert.equal(senhaErrada.status, 401);
+    const emailInexistente = await fetch(`http://127.0.0.1:${PORT}/api/auth/password/login`, {
+      method: 'POST', headers: { origin: 'http://localhost:4299', 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'ninguem@example.com', password: 'qualquer-coisa-123' }),
+    });
+    assert.equal(emailInexistente.status, 401);
+    assert.deepEqual(await senhaErrada.json(), await emailInexistente.json(), 'a mensagem de erro deve ser idêntica nos dois casos');
+
+    // Senha certa entra normalmente.
+    const loginCerto = await fetch(`http://127.0.0.1:${PORT}/api/auth/password/login`, {
+      method: 'POST', headers: { origin: 'http://localhost:4299', 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'senha-bem-forte-123' }),
+    });
+    assert.equal(loginCerto.status, 200);
   } finally {
     proc.kill('SIGTERM');
     await Promise.race([once(proc, 'exit'), new Promise(r => setTimeout(r, 2000))]);
