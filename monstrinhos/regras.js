@@ -24,7 +24,8 @@ export function curaVidaComandante(vidaMaxComandante) {
 }
 
 export const PROVISORIO = {
-  moedasIniciais: { gmc: 50, ouro: 300, diamante: 0, ant: 0 },
+  // Nenhuma moeda de graça no início (pedido do dono, 23/12/2026): só comandante + 10 guerreiros.
+  moedasIniciais: { gmc: 0, ouro: 0, diamante: 0, ant: 0 },
   custoSoldado: { gmc: 2, ouro: 20 },      // tropa normal: só GMC + ouro (regra do dono); valores provisórios
   ataqueSoldado: 10,
   vidaMax: 100,

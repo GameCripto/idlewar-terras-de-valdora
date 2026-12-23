@@ -95,6 +95,27 @@ também passam.
 trocado de verdade — `idlewar-db` não foi recriado, dados preservados. No ar:
 `https://idlewarterrasdevaldora.tech/admin.html` responde 200, `versao.json` → `0.01.2`.
 
+## 23/12/2026 — Removida a moeda de graça do início — versão 0.01.3
+
+Dono notou que uma conta nova, recém-aprovada, já aparecia com `GMC 50` e `Ouro 300` sem ter
+depositado ou feito nada. Isso vinha de `moedasIniciais` em `monstrinhos/regras.js`, um valor de
+início de jogo que ninguém tinha pedido para existir. Pedido do dono: "pode tirar essa regra aí,
+pode tirar do site também" e, ao perguntar o que de fato é de graça: "a única coisa que o jogo dá é
+o comandante e os 10 guerreiros." Mudanças:
+
+- `monstrinhos/regras.js`: `moedasIniciais` agora é `{ gmc: 0, ouro: 0, diamante: 0, ant: 0 }` — toda
+  conta nova começa zerada em moeda.
+- `monstrinhos/jogo.js` (página "em breve"): o texto do "Presente de início" não promete mais
+  fortaleza de graça nem qualquer moeda — só o comandante sorteado e os 10 guerreiros, que é
+  realmente o que o servidor concede no onboarding.
+- Não mexi no saldo aleatório dos bots do mapa (`createBots` em `idlewar-service.mjs`) — isso é
+  espólio de bases controladas pelo jogo que o jogador pode atacar, não presente de conta nova.
+- Testes de `idlewar-engine.test.mjs` que dependiam do saldo inicial de 300 Ouro pra comprar algo
+  (Loja, invocação, Sobreviva, Mercado) foram ajustados pra creditar a moeda que precisam antes da
+  compra, simulando um jogador que já ganhou a moeda jogando — não revertem a regra nova.
+
+Testado rodando a suíte completa duas vezes (banco limpo), build e `check:publicacao` — tudo verde.
+
 ### Pendente — pedido maior do dono (ainda não iniciado)
 
 O dono pediu que o ADM também consiga "criar moeda, criar token, colocar token dentro de conta,

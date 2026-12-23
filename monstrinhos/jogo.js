@@ -186,8 +186,8 @@ function telaEmBreve() {
     <div class="eb-cards4">${cardsComoJoga}</div>
     <div class="eb-gift">
       <img src="${ART('base-1')}" alt="">
-      <div class="eb-gg"><span class="eb-pill ouro">Presente de início</span><h3 style="margin:8px 0 4px">Sua primeira fortaleza sai de graça.</h3>
-      <p style="margin:0;font-size:13.5px">Ao criar conta, você recebe a fortaleza, 10 guerreiros e um comandante comum sorteado — sem custo.</p></div>
+      <div class="eb-gg"><span class="eb-pill ouro">Presente de início</span><h3 style="margin:8px 0 4px">Um comandante e 10 guerreiros, sem custo.</h3>
+      <p style="margin:0;font-size:13.5px">Ao criar conta, você recebe um comandante comum sorteado e 10 guerreiros — essa é a única coisa que o jogo dá de graça.</p></div>
       <span class="eb-pill">Em breve</span>
     </div>
   </section>

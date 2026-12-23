@@ -109,6 +109,7 @@ test('primeira aba Invocar cobra 100 GMC + 20 Ouro e cria apenas mercenários Co
 test('invocação usa o limite de inventário, sem bloquear pela formação do comandante', () => {
   let s = startGame();
   s.pvpBau.gmc = 3;
+  s.bens.gmc = 100; s.bens.ouro = 100;
   const before = { gmc: s.bens.gmc, ouro: s.bens.ouro };
   const next = applyIdleWarAction(s, 'shop.summon', { quantity: 1 }, 2_000_000);
   assert.equal(next.soldados.length, 11);
@@ -121,8 +122,10 @@ test('invocação usa o limite de inventário, sem bloquear pela formação do c
 
 test('Ofertas da Loja vendem poções e comandantes por Ouro/ANT e bolsas creditam Ouro sem alimentar o baú', () => {
   let state = startGame(2_300_000);
-  const bauAntes = structuredClone(state.pvpBau), ouroInicial = state.bens.ouro;
+  const bauAntes = structuredClone(state.pvpBau);
+  state.bens.ouro = 1_000;
   state.bens.ant = 500;
+  const ouroInicial = state.bens.ouro;
   state = applyIdleWarAction(state, 'shop.offer.buy', { offerId: 'pocao-vida-pequena', currency: 'ouro' }, 2_300_001);
   assert.equal(state.bens.ouro, ouroInicial - 50);
   assert.equal(state.bens['pocao-vida-pequena'], 1, 'a poção comprada fica no inventário');
@@ -167,6 +170,7 @@ test('pacotes de GMC debitam Ouro e creditam exatamente 5 mil, 10 mil ou 50 mil 
 test('capacidade da formação acompanha o nível e o inventário aceita 80 cartas incluindo marchas', () => {
   const s = startGame();
   assert.equal(s.comandante.capacidade, 10);
+  s.bens.gmc = 100; s.bens.ouro = 100;
   s.comandante.raridade = 10;
   s.comandante.capacidade = 10; // valor antigo no estado salvo não pode sobrepor a regra oficial
   s.comandante.tropaIds = [...s.comandante.tropaIds, ...Array.from({ length: 40 }, (_, i) => 'march-' + i)];
@@ -354,10 +358,12 @@ test('fuzz: nenhuma sequência de ações fora de combate/Cura muda o dano real 
 
 test('modo Sobreviva aceita inscrição válida e servidor fecha a janela ao vencer o prazo', () => {
   let s = startGame(3_000_000);
+  s.bens.gmc = 50;
+  const gmcAntes = s.bens.gmc;
   const ids = s.sobreviva.personagens.slice(0, 3).map(p => p.id);
   s = applyIdleWarAction(s, 'survival.start', { mapIndex: 0, characterIds: ids }, 3_000_000);
   assert.equal(s.sobreviva.etapa.mapas[0].estado, 'cadastro');
-  assert.equal(s.bens.gmc, R.PROVISORIO.moedasIniciais.gmc - R.PROVISORIO.sobrevivaCustoGmc);
+  assert.equal(s.bens.gmc, gmcAntes - R.PROVISORIO.sobrevivaCustoGmc);
   const next = advanceIdleWarState(s, 3_000_000 + R.PROVISORIO.sobrevivaEntradaMs);
   assert.equal(next.sobreviva.etapa.mapas[0].estado, 'luta');
   assert.ok(next.sobreviva.etapa.mapas[0].partida.resultado.log.length > 0);
@@ -366,6 +372,7 @@ test('modo Sobreviva aceita inscrição válida e servidor fecha a janela ao ven
 test('Sobreviva usa as cartas do inventário e grava nelas a vida e o escudo do combate', () => {
   const now = 3_500_000;
   let s = startGame(now);
+  s.bens.gmc = 50;
   const persons = s.sobreviva.personagens;
   assert.equal(new Set(persons.map(p => p.soldierId)).size, 10);
   assert.ok(persons.every(p => s.soldados.some(card => card.id === p.soldierId)));
@@ -862,6 +869,7 @@ test('Mercado reserva produtos, vende por Ouro ou ANT com taxa de 10% e devolve 
     ['comprador', { value: startGame(now), revision: 1, tick: now }],
   ]);
   states.get('vendedor').value.bens.tabua = 40;
+  states.get('comprador').value.bens.ouro = 300;
   const receipts = new Map(), listings = new Map(), accounts = new Map([['vendedor','Vendedora'],['comprador','Comprador']]);
   const pool = {
     async connect() { return { async query(sql, params = []) {
@@ -899,7 +907,7 @@ test('Mercado reserva produtos, vende por Ouro ou ANT com taxa de 10% e devolve 
   await assert.rejects(() => runIdleWarAction(pool,'comprador',{requestId:'e802bff8-648b-4788-8bc1-77fb19550008',action:'market.buy',payload:{listingId:listing.id}},{now}), /Ouro suficiente/);
   states.get('comprador').value.bens.ouro = ouroComprador;
   const bought = await runIdleWarAction(pool,'comprador',{requestId:'e802bff8-648b-4788-8bc1-77fb19550004',action:'market.buy',payload:{listingId:listing.id}},{now:now+1});
-  assert.equal(bought.state.bens.ouro,R.PROVISORIO.moedasIniciais.ouro-300);
+  assert.equal(bought.state.bens.ouro,0);
   assert.equal(bought.state.bens.tabua,30);
   assert.equal(states.get('vendedor').value.bens.ouro,R.PROVISORIO.moedasIniciais.ouro+270,'taxa de 30 Ouro é descontada do vendedor');
   assert.equal(listing.status,'sold');
