@@ -1,5 +1,24 @@
-idlewarterrasdevaldora.tech, www.idlewarterrasdevaldora.tech {
+idlewarterrasdevaldora.tech {
+  encode zstd gzip
+
+  handle /api/* {
+    reverse_proxy idlewar-api:4174
+  }
+
+  handle {
     root * /srv
-    encode zstd gzip
+    try_files {path} {path}/ /index.html
+    header {
+      Strict-Transport-Security "max-age=31536000; includeSubDomains"
+      X-Content-Type-Options "nosniff"
+      X-Frame-Options "DENY"
+      Referrer-Policy "strict-origin-when-cross-origin"
+      Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    }
     file_server
+  }
+}
+
+www.idlewarterrasdevaldora.tech {
+  redir https://idlewarterrasdevaldora.tech{uri} permanent
 }

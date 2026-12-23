@@ -1,0 +1,15 @@
+# API do Idle War — Terras de Valdora (servidor oficial). Build local a partir deste repositório:
+# sem registro de imagens externo, sem passo manual fora do Git (dono, 23/12/2026: consertar o
+# "sistema paralelo" que publicava direto no servidor, sem rastro em repositório nenhum).
+FROM node:22-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && (npm audit fix || true) && (npm audit --omit=dev || true)
+COPY api-server.mjs auth-idlewar.mjs idlewar-service.mjs idlewar-deposito.mjs ./
+COPY monstrinhos/regras.js ./monstrinhos/regras.js
+COPY assets/idlewar ./assets/idlewar
+COPY scripts/preparar-banco-idlewar.mjs ./scripts/preparar-banco-idlewar.mjs
+ENV NODE_ENV=production
+ENV PORT=4174
+EXPOSE 4174
+CMD ["sh", "-c", "node scripts/preparar-banco-idlewar.mjs && node api-server.mjs"]

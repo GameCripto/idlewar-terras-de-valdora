@@ -1,0 +1,12 @@
+# Site do Idle War — Terras de Valdora (servidor oficial). Build em duas etapas: gera dist/ com o
+# mesmo build usado para testar no Render (monstrinhos/ -> dist/), depois serve com Caddy.
+FROM node:22-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build:monstrinhos
+
+FROM caddy:2-alpine
+COPY Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/dist /srv

@@ -1,9 +1,13 @@
+name: idlewar
 services:
   idlewar-web:
     build:
-      context: https://github.com/GameCripto/idlewar-terras-de-valdora.git#main
+      context: .
+      dockerfile: Dockerfile.web
     container_name: idlewar-web
     restart: unless-stopped
+    depends_on:
+      - idlewar-api
     ports:
       - "80:80"
       - "443:443"
@@ -11,6 +15,52 @@ services:
     volumes:
       - caddy-data:/data
       - caddy-config:/config
+
+  idlewar-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: idlewar-api
+    restart: unless-stopped
+    depends_on:
+      - idlewar-db
+    environment:
+      NODE_ENV: production
+      PORT: "4174"
+      DATABASE_URL: postgresql://idlewar:${POSTGRES_PASSWORD:?Cadastre POSTGRES_PASSWORD no ambiente da Hostinger}@idlewar-db:5432/idlewar
+      DATABASE_SSL: "false"
+      PUBLIC_ORIGIN: https://idlewarterrasdevaldora.tech
+      WEB_ORIGINS: https://idlewarterrasdevaldora.tech
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      ADMIN_EMAIL: gamecriptonfts@gmail.com
+      IDLEWAR_TEST_MODE: "0"
+    expose:
+      - "4174"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4174/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  idlewar-db:
+    image: postgres:16-alpine
+    container_name: idlewar-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: idlewar
+      POSTGRES_USER: idlewar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Cadastre POSTGRES_PASSWORD no ambiente da Hostinger}
+    volumes:
+      - idlewar-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
 volumes:
   caddy-data:
   caddy-config:
+  idlewar-db-data:
