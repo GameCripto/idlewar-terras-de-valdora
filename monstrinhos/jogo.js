@@ -168,7 +168,8 @@ function telaEmBreve() {
         <span class="eb-pill verm">⏳ Alfa em breve</span>
         <p style="font:800 19px Fredoka,system-ui,sans-serif;color:#fff;margin:12px 0 6px">Um reino partido chama por um novo senhor.</p>
         <p>Escolha seu ofício, monte sua tropa e marche contra os outros senhores de Valdora — ou enfrente Vorthak, o Dragão das Cinzas, se tiver coragem.</p>
-        <p style="margin:10px 0 0;font-size:13.5px;opacity:.9">Em breve, liberaremos a Fase Alfa. Por enquanto, entrar e criar conta estão fechados ao público.</p>
+        <p style="margin:10px 0 0;font-size:13.5px;opacity:.9">A Fase Alfa está em teste fechado: inscreva-se por Google ou e-mail e aguarde a liberação do ADM.</p>
+        <div class="rod" style="margin-top:14px"><button class="bt" id="eb-inscrever">Fazer inscrição</button><button class="bt sec" id="eb-ja-tenho">Já tenho conta</button></div>
       </div>
       <div style="position:relative">
         <div class="eb-frame"><img src="${ART('mapa-valdora')}" alt=""></div>
@@ -255,6 +256,8 @@ function telaEmBreve() {
   </section>`;
 
   app.querySelectorAll('#eb-parceiro, #eb-canal, .eb-soc').forEach(b => { b.onclick = avisar; });
+  $('#eb-inscrever').onclick = () => telaAcesso('criar');
+  $('#eb-ja-tenho').onclick = () => telaAcesso('entrar');
   app.querySelectorAll('.eb-navlinks a').forEach(a => { a.onclick = e => { e.preventDefault(); $(a.getAttribute('href'))?.scrollIntoView({ behavior: 'smooth' }); }; });
 }
 
