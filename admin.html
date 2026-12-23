@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Idle War — Painel ADM</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--pap:#f7ecd2;--tin:#2a1f16;--azul:#2f6fd0;--ouro:#f2b72f;--verm:#c8352d;--verde:#3f8f2a;--cinza:#8a8f96;--linha:#e3d6b4}
+*{box-sizing:border-box}
+body{margin:0;background:#1c2430;color:var(--pap);font:600 14px/1.4 Nunito,system-ui,sans-serif;min-height:100vh}
+.topo{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;background:#141a23;border-bottom:2px solid #000}
+h1{font-size:18px;margin:0}
+button{font:700 13px Nunito,system-ui;border:0;border-radius:8px;padding:9px 14px;cursor:pointer}
+.bt{background:var(--azul);color:#fff}
+.bt.verm{background:var(--verm);color:#fff}
+.bt.verde{background:var(--verde);color:#fff}
+.bt.sec{background:#30394a;color:var(--pap)}
+.bt:disabled{opacity:.5;cursor:default}
+#login{display:flex;align-items:center;justify-content:center;min-height:90vh}
+.caixa{background:var(--pap);color:var(--tin);border-radius:14px;padding:26px;width:min(360px,92vw);text-align:center}
+#g-area{display:flex;justify-content:center;margin-top:14px;min-height:44px;align-items:center}
+main{padding:18px;max-width:1100px;margin:0 auto}
+table{width:100%;border-collapse:collapse;background:var(--pap);color:var(--tin);border-radius:10px;overflow:hidden}
+th,td{padding:9px 10px;text-align:left;border-bottom:1px solid var(--linha);font-size:13px}
+th{background:#ead9ab}
+tr.pendente{background:#fff3cf}
+tr.suspenso,tr.recusado{background:#f6d9d6}
+tr.arquivado{opacity:.55}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800}
+.pill.pendente{background:var(--ouro);color:#412b00}
+.pill.ativo{background:var(--verde);color:#fff}
+.pill.recusado,.pill.suspenso{background:var(--verm);color:#fff}
+#detalhe{background:var(--pap);color:var(--tin);border-radius:10px;padding:16px;margin-top:16px}
+pre{background:#f0e4c4;padding:10px;border-radius:8px;overflow:auto;max-height:320px;font-size:12px}
+.linha-acoes{display:flex;gap:6px;flex-wrap:wrap}
+.abas{display:flex;gap:8px;margin-bottom:12px}
+.abas button{background:#30394a;color:var(--pap)}
+.abas button.ativa{background:var(--ouro);color:#412b00}
+.erro{background:#ffd9d4;color:#6b0f0f;padding:10px;border-radius:8px;margin-bottom:10px}
+.flag{color:var(--verm);font-weight:800}
+small.ajuda{opacity:.75}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let adminUser = null, aba = 'players';
+
+async function api(path, options = {}) {
+  const r = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options,
+    headers: { ...(options.body ? { 'content-type': 'application/json' } : {}), ...(options.headers || {}) } });
+  let data = {}; try { data = await r.json(); } catch {}
+  if (!r.ok) throw Object.assign(new Error(data.error || 'Falha na requisição.'), { status: r.status });
+  return data;
+}
+function esperarGoogle(prazo = 4000) {
+  return new Promise(resolve => {
+    if (window.google?.accounts?.id) { resolve(true); return; }
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      if (window.google?.accounts?.id) { clearInterval(iv); resolve(true); }
+      else if (Date.now() - t0 > prazo) { clearInterval(iv); resolve(false); }
+    }, 100);
+  });
+}
+
+async function telaLogin(mensagem = '') {
+  document.title = 'Idle War — Painel ADM';
+  $('#app').innerHTML = `<div id="login"><div class="caixa">
+    <h1>Painel ADM — Idle War</h1>
+    <p>Entre com a conta Google autorizada.</p>
+    ${mensagem ? `<div class="erro">${esc(mensagem)}</div>` : ''}
+    <div id="g-area">Carregando…</div>
+  </div></div>`;
+  const [config, pronto] = await Promise.all([api('/api/config').catch(() => ({})), esperarGoogle()]);
+  const area = $('#g-area');
+  if (!config.googleClientId || !pronto) { area.textContent = 'Login Google indisponível no momento.'; return; }
+  area.innerHTML = '';
+  window.google.accounts.id.initialize({ client_id: config.googleClientId, callback: async resp => {
+    try {
+      await api('/api/admin/auth/google', { method: 'POST', body: JSON.stringify({ credential: resp.credential }) });
+      await iniciar();
+    } catch (e) { telaLogin(e.message); }
+  } });
+  window.google.accounts.id.renderButton(area, { theme: 'filled_blue', size: 'large', text: 'signin_with', width: 280 });
+}
+
+async function sair() {
+  try { await api('/api/admin/logout', { method: 'POST', body: '{}' }); } catch {}
+  adminUser = null; telaLogin();
+}
+
+const STATUS_PT = { pending: 'pendente', active: 'ativo', rejected: 'recusado', suspended: 'suspenso' };
+function pillStatus(p) {
+  const classe = p.deleted_at ? 'suspenso' : (STATUS_PT[p.status] || p.status);
+  const texto = p.deleted_at ? 'arquivado' : (STATUS_PT[p.status] || p.status);
+  return `<span class="pill ${classe}">${esc(texto)}</span>`;
+}
+function linhaClasse(p) {
+  if (p.deleted_at) return 'arquivado';
+  if (p.status === 'pending') return 'pendente';
+  if (p.status === 'suspended' || p.status === 'rejected') return 'suspenso';
+  return '';
+}
+
+let playersCache = [];
+async function telaPlayers() {
+  const { players } = await api('/api/admin/players');
+  playersCache = players;
+  const linhas = players.map(p => `<tr class="${linhaClasse(p)}" data-id="${esc(p.id)}" style="cursor:pointer">
+    <td>${esc(p.nickname)}</td>
+    <td>${esc(p.google_email || '—')}</td>
+    <td>${p.wallet_address ? esc(p.wallet_address.slice(0,6)+'…'+p.wallet_address.slice(-4)) : '—'}</td>
+    <td>${pillStatus(p)}</td>
+    <td>${p.profile_complete ? '✓' : '—'}</td>
+    <td>${p.created_at ? new Date(p.created_at).toLocaleDateString('pt-BR') : '—'}</td>
+    <td>${p.last_login_at ? new Date(p.last_login_at).toLocaleString('pt-BR') : 'nunca'}</td>
+  </tr>`).join('');
+  $('#conteudo').innerHTML = `<table><thead><tr><th>Nick</th><th>E-mail Google</th><th>Carteira</th><th>Status</th><th>Perfil</th><th>Criado</th><th>Último login</th></tr></thead>
+    <tbody>${linhas || '<tr><td colspan="7">Nenhum jogador ainda.</td></tr>'}</tbody></table><div id="detalhe"></div>`;
+  $('#conteudo').querySelectorAll('tr[data-id]').forEach(tr => { tr.onclick = () => abrirDetalhe(tr.dataset.id); });
+}
+
+async function abrirDetalhe(id) {
+  const det = $('#detalhe');
+  det.innerHTML = 'Carregando…';
+  const [{ player }, { events, summary, sharedAccounts }] = await Promise.all([
+    api('/api/admin/players/' + encodeURIComponent(id)),
+    api('/api/admin/players/' + encodeURIComponent(id) + '/activity'),
+  ]);
+  const alertaCompartilhado = sharedAccounts.length
+    ? `<p class="flag">⚠ Possível multiconta: compartilha IP/navegador com ${sharedAccounts.map(s => esc(s.nickname) + ' (' + s.shared_events + 'x)').join(', ')} nas últimas 24h.</p>` : '';
+  const podeAprovar = player.status !== 'active' && (player.google_linked || player.password_linked) && !player.deleted_at;
+  det.innerHTML = `
+    <h3>${esc(player.nickname)} ${pillStatus(player)}</h3>
+    <p><small class="ajuda">ID: ${esc(player.id)} · ${esc(player.google_email || player.email || 'sem e-mail')} (${player.google_linked ? 'Google' : ''}${player.google_linked && player.password_linked ? ' + ' : ''}${player.password_linked ? 'senha' : ''}) · ações: ${summary.actions_1m}/min, ${summary.actions_1h}/h</small></p>
+    ${alertaCompartilhado}
+    <div class="linha-acoes">
+      ${podeAprovar ? `<button class="bt verde" data-acao="active">Aprovar</button>` : ''}
+      ${player.status !== 'rejected' && !player.deleted_at ? `<button class="bt verm" data-acao="rejected">Recusar</button>` : ''}
+      ${player.status === 'active' ? `<button class="bt sec" data-acao="suspended">Suspender</button>` : ''}
+      ${!player.deleted_at ? `<button class="bt sec" data-acao="archive">Arquivar</button>` : `<button class="bt verde" data-acao="restore">Restaurar</button>`}
+      <button class="bt sec" data-acao="revoke">Revogar sessões</button>
+      <button class="bt verm" data-acao="erase">Excluir conta</button>
+    </div>
+    <h4>Estado do jogo</h4>
+    <pre>${esc(JSON.stringify(player.state || null, null, 2))}</pre>
+    <h4>Atividade recente</h4>
+    <pre>${esc(events.map(e => new Date(e.created_at).toLocaleString('pt-BR') + ' — ' + e.event + ' ' + JSON.stringify(e.details)).join('\n') || 'sem registros')}</pre>`;
+  det.querySelectorAll('[data-acao]').forEach(b => { b.onclick = () => executarAcaoAdmin(id, b.dataset.acao, player.nickname); });
+}
+
+async function executarAcaoAdmin(id, acao, nickname) {
+  try {
+    if (['active', 'rejected', 'suspended'].includes(acao)) {
+      await api('/api/admin/players/' + encodeURIComponent(id) + '/status', { method: 'POST', body: JSON.stringify({ status: acao }) });
+    } else if (acao === 'archive' || acao === 'restore') {
+      await api('/api/admin/players/' + encodeURIComponent(id) + '/' + acao, { method: 'POST', body: '{}' });
+    } else if (acao === 'revoke') {
+      await api('/api/admin/players/' + encodeURIComponent(id) + '/revoke-sessions', { method: 'POST', body: '{}' });
+    } else if (acao === 'erase') {
+      const confirmacao = prompt('Para excluir de vez, digite exatamente: EXCLUIR ' + nickname);
+      if (confirmacao === null) return;
+      await api('/api/admin/players/' + encodeURIComponent(id) + '/erase', { method: 'POST', body: JSON.stringify({ confirm: confirmacao }) });
+    }
+    await telaPlayers();
+  } catch (e) { alert(e.message); }
+}
+
+async function telaAudit() {
+  const { events } = await api('/api/admin/audit');
+  $('#conteudo').innerHTML = `<table><thead><tr><th>Quando</th><th>Evento</th><th>Alvo</th><th>Detalhes</th></tr></thead>
+    <tbody>${events.map(e => `<tr><td>${new Date(e.created_at).toLocaleString('pt-BR')}</td><td>${esc(e.event)}</td><td>${esc(e.target_nickname || '—')}</td><td>${esc(JSON.stringify(e.details))}</td></tr>`).join('') || '<tr><td colspan="4">Sem eventos.</td></tr>'}</tbody></table>`;
+}
+
+async function iniciar() {
+  try { const { user } = await api('/api/admin/me'); adminUser = user; } catch (e) { telaLogin(e.status === 401 ? '' : e.message); return; }
+  $('#app').innerHTML = `
+    <div class="topo"><h1>Painel ADM — Idle War</h1><div><span style="margin-right:12px">${esc(adminUser.nickname)}</span><button class="bt sec" id="bt-sair">Sair</button></div></div>
+    <main>
+      <div class="abas">
+        <button id="aba-players" class="ativa">Jogadores</button>
+        <button id="aba-audit">Auditoria</button>
+      </div>
+      <div id="conteudo">Carregando…</div>
+    </main>`;
+  $('#bt-sair').onclick = sair;
+  $('#aba-players').onclick = () => { aba = 'players'; $('#aba-players').classList.add('ativa'); $('#aba-audit').classList.remove('ativa'); telaPlayers(); };
+  $('#aba-audit').onclick = () => { aba = 'audit'; $('#aba-audit').classList.add('ativa'); $('#aba-players').classList.remove('ativa'); telaAudit(); };
+  await telaPlayers();
+}
+void iniciar();
+</script>
+</body>
+</html>

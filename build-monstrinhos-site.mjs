@@ -39,6 +39,8 @@ await cp(path.join(root,'game-update-notice.js'),path.join(dist,'game-update-not
 // jogo novo (17/12/2026): regras.js + jogo.js, e só as artes leves de assets/idlewar (geradas por scripts/artes/prepara_web.py)
 for (const f of ['regras.js','jogo.js','comandante-animacao.js']) await cp(path.join(origem,f),path.join(dist,f));
 await cp(path.join(root,'assets','idlewar'),path.join(dist,'assets','idlewar'),{recursive:true});
+// Painel ADM (dono, 23/12/2026): página estática separada do jogo, não participa do versionamento do jogo.
+await cp(path.join(root,'admin.html'),path.join(dist,'admin.html'));
 // O Idle War é publicado somente na raiz; aliases antigos de outras rotas não entram no deploy.
 await assertNoPublicSecrets(dist);
 console.log('Site '+versao+': build pronto em dist/.');

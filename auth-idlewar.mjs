@@ -345,7 +345,9 @@ async function handleAdmin(pool, req, res, headers, url) {
   }
   if (req.method === 'GET' && url.pathname === '/api/admin/players') {
     const { rows } = await pool.query("SELECT p.id,p.nickname,p.google_email,p.wallet_address,p.role,p.status,p.created_at,p.approved_at,p.last_login_at,p.deleted_at, " +
-      "(p.google_sub IS NOT NULL AND p.wallet_address IS NOT NULL) AS profile_complete " +
+      "(p.google_sub IS NOT NULL) AS google_linked, (p.password_hash IS NOT NULL) AS password_linked, " +
+      // A carteira MetaMask fica para depois (pedido do dono, 23/12/2026): perfil completo é Google OU senha.
+      "(p.google_sub IS NOT NULL OR p.password_hash IS NOT NULL) AS profile_complete " +
       "FROM idlewar_players p WHERE p.role='player' ORDER BY (p.deleted_at IS NOT NULL),CASE p.status WHEN 'pending' THEN 0 WHEN 'active' THEN 1 ELSE 2 END,p.created_at DESC LIMIT 500");
     send(res, 200, { players: rows }, headers); return true;
   }
@@ -357,7 +359,8 @@ async function handleAdmin(pool, req, res, headers, url) {
   const detail = url.pathname.match(/^\/api\/admin\/players\/([^/]+)$/);
   if (req.method === 'GET' && detail) {
     const id = decodeURIComponent(detail[1]);
-    const { rows } = await pool.query('SELECT p.id,p.nickname,p.google_email,p.wallet_address,p.role,p.status,p.created_at,p.approved_at,p.last_login_at,p.deleted_at, ' +
+    const { rows } = await pool.query('SELECT p.id,p.nickname,p.email,p.google_email,p.wallet_address,p.role,p.status,p.created_at,p.approved_at,p.last_login_at,p.deleted_at, ' +
+      '(p.google_sub IS NOT NULL) AS google_linked, (p.password_hash IS NOT NULL) AS password_linked, ' +
       's.state,s.revision,s.updated_at AS state_updated_at FROM idlewar_players p LEFT JOIN idlewar_game_state s ON s.player_id=p.id WHERE p.id=$1', [id]);
     if (!rows[0]) throw fail('Jogador não encontrado.', 404);
     if (rows[0].role !== 'player') throw fail('Esta conta não é um jogador.', 403);

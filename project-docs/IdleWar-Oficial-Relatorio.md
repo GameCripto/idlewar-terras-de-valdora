@@ -66,6 +66,40 @@ login por e-mail funcionam ponta a ponta, sair volta pra landing sem travar. Pub
 só `idlewar-web` precisou ser recriado (a mudança foi só no front-end), `idlewar-api`/`idlewar-db`
 seguiram rodando sem interrupção.
 
+## 23/12/2026 — Painel ADM (admin.html) — versão 0.01.2
+
+Nunca tinha existido uma página de admin — só as rotas da API (`/api/admin/*`). Pedido do dono:
+"entrar na conta da pessoa" pra ver o que está acontecendo (anti-fraude, bot, multiconta) e aprovar
+quem se inscreve. Construído `admin.html`, página estática separada do jogo (não entra no
+versionamento `monstrinhos/versao.json` do jogo, só é copiada pro build): login com a conta Google
+autorizada (`ADMIN_EMAIL`), lista de jogadores com status em destaque (pendente, ativo, recusado,
+suspenso, arquivado), detalhe de cada um (estado do jogo salvo, atividade recente, e aviso quando o
+jogador compartilha IP/navegador com outro nas últimas 24h — o sinal de multiconta que o backend já
+calculava mas nunca tinha onde aparecer), e os botões Aprovar/Recusar/Suspender/Arquivar/
+Restaurar/Revogar sessões/Excluir conta — todos já existiam na API, só faltava a tela.
+
+**Dois bugs achados e corrigidos durante o teste:** (1) a consulta do painel ainda calculava "perfil
+completo" exigindo Google E carteira (regra antiga, de antes da mudança de hoje pra Google OU
+senha) — jogador cadastrado só por e-mail nunca podia ser aprovado; corrigido nas duas consultas
+(`/api/admin/players` e `/api/admin/players/:id`). (2) a bolinha colorida de status nunca pegava
+cor nenhuma — o código gerava a classe CSS em inglês (`active`/`pending`/...) mas o estilo só
+existia em português (`.pill.ativo`/`.pill.pendente`/...); corrigido.
+
+Testado rodando de verdade, duas vezes, banco limpo em cada rodada: sessão de admin inserida direto
+no banco de teste (sem precisar de credencial Google real, que este sandbox não alcança), login
+reconhecido, jogador pendente destacado, abrir detalhe, aprovar, e a auditoria registrando a ação —
+tudo com a API e o Postgres reais, não simulado. Suíte completa (138 casos) e `check:publicacao`
+também passam.
+
+### Pendente — pedido maior do dono (ainda não iniciado)
+
+O dono pediu que o ADM também consiga "criar moeda, criar token, colocar token dentro de conta,
+criar torneio, fazer tudo". Isso não existe em nenhuma parte do backend hoje (nem recuperado do
+servidor, nem no Render) — é uma mecânica de economia nova, de alto risco (mexe direto em saldo e
+dinheiro real), e pela Bíblia (item 15) regras de economia vêm do dono, com a proposta pesquisada
+antes (padrão de jogos parecidos) e aprovada por ele antes de implementar. Fica registrado aqui como
+próximo passo a desenhar com o dono, não como algo que já foi decidido sozinho.
+
 ### Pendências conhecidas
 
 - MetaMask/SIWE: mecanismo pronto no backend, sem tela ainda — entra "de dentro do jogo" numa sessão
