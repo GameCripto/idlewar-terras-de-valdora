@@ -116,6 +116,9 @@ o comandante e os 10 guerreiros." Mudanças:
 
 Testado rodando a suíte completa duas vezes (banco limpo), build e `check:publicacao` — tudo verde.
 
+**Publicado em produção:** testado isolado no VPS, depois trocado de verdade — `idlewar-db` não foi
+recriado, dados preservados. No ar: `versao.json` → `0.01.3`.
+
 ### Pendente — pedido maior do dono (ainda não iniciado)
 
 O dono pediu que o ADM também consiga "criar moeda, criar token, colocar token dentro de conta,
